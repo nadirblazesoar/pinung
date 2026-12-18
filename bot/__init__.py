@@ -1,0 +1,264 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+# bot/__init__.py
+"""NIJA bot package startup hooks."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
+logger = logging.getLogger(__name__)
+
+_TRUTHY = {"1", "true", "yes", "on", "y", "enabled"}
+
+
+def _truthy(name: str) -> bool:
+    return str(os.environ.get(name, "")).strip().lower() in _TRUTHY
+
+
+def _redis_configured() -> bool:
+    return bool(
+        str(os.environ.get("NIJA_REDIS_URL", "")).strip()
+        or str(os.environ.get("REDIS_URL", "")).strip()
+        or str(os.environ.get("REDIS_PRIVATE_URL", "")).strip()
+        or str(os.environ.get("REDIS_PUBLIC_URL", "")).strip()
+    )
+
+
+def _env_name(*parts: str) -> str:
+    return "_".join(parts)
+
+
+def _copy_first_present_env(canonical: str, aliases: tuple[str, ...]) -> str:
+    """Populate *canonical* from the first non-empty alias without exposing values."""
+    if str(os.environ.get(canonical, "")).strip():
+        return ""
+    for alias in aliases:
+        value = str(os.environ.get(alias, "")).strip()
+        if value:
+            os.environ[canonical] = value
+            return alias
+    return ""
+
+
+def _normalize_credential_aliases(label: str) -> None:
+    """Accept common deployment/user secret aliases and map them to NIJA canonical names."""
+    alias_map: dict[str, tuple[str, ...]] = {
+        "KRAKEN_PLATFORM_API_KEY": ("KRAKEN_API_KEY", "KRAKEN_MASTER_API_KEY", "KRAKEN_MASTER_KEY", "KRAKEN_PLATFORM_KEY"),
+        "KRAKEN_PLATFORM_API_SECRET": ("KRAKEN_API_SECRET", "KRAKEN_PRIVATE_KEY", "KRAKEN_SECRET_KEY", "KRAKEN_MASTER_API_SECRET", "KRAKEN_MASTER_SECRET", "KRAKEN_PLATFORM_SECRET"),
+        "KRAKEN_USER_DAIVON_API_KEY": ("KRAKEN_USER_DAIVON_FRAZIER_API_KEY", "KRAKEN_DAIVON_API_KEY", "DAIVON_KRAKEN_API_KEY", "KRAKEN_USER_1_API_KEY", "KRAKEN_USER1_API_KEY"),
+        "KRAKEN_USER_DAIVON_API_SECRET": ("KRAKEN_USER_DAIVON_FRAZIER_API_SECRET", "KRAKEN_DAIVON_API_SECRET", "DAIVON_KRAKEN_API_SECRET", "KRAKEN_USER_1_API_SECRET", "KRAKEN_USER1_API_SECRET", "KRAKEN_DAIVON_SECRET", "DAIVON_KRAKEN_SECRET"),
+        "OKX_API_KEY": ("OKX_PLATFORM_API_KEY", "OKX_MASTER_API_KEY", "OKX_KEY"),
+        "OKX_API_SECRET": ("OKX_SECRET_KEY", "OKX_PLATFORM_API_SECRET", "OKX_MASTER_API_SECRET", "OKX_SECRET"),
+        "OKX_PASSPHRASE": ("OKX_API_PASSPHRASE", "OKX_PASS_PHRASE", "OKX_PLATFORM_PASSPHRASE", "OKX_MASTER_PASSPHRASE", "OKX_PASSWORD"),
+    }
+    used: list[str] = []
+    for canonical, aliases in alias_map.items():
+        source = _copy_first_present_env(canonical, aliases)
+        if source:
+            used.append(f"{canonical}<-{source}")
+    if used:
+        logger.warning("CREDENTIAL_ALIAS_NORMALIZED label=%s mapped=%s", label, ",".join(used))
+
+
+def _strict_live_cleanup(label: str) -> None:
+    if _truthy("DRY_RUN_MODE") or _truthy("PAPER_MODE"):
+        return
+    tails = [
+        ("UNSAFE", "BYPASS", "DISTRIBUTED", "LOCK"),
+        ("DISABLE", "WRITER", "LOCK"),
+        ("FORCE", "LOCAL", "WRITER", "LOCK", "FALLBACK"),
+        ("ALLOW", "LOCAL", "WRITER", "LOCK", "FALLBACK"),
+        ("ALLOW", "DEGRADED", "WRITER", "AUTHORITY"),
+        ("ALLOW", "REDIS", "DEGRADED"),
+        ("EMERGENCY", "LOCAL", "FALLBACK", "ACTIVE"),
+        ("CONFIRM", "BYPASS", "RISKS"),
+    ]
+    cleared: list[str] = []
+    for key in (
+        "FORCE_TRADE",
+        "FORCE_TRADE_MODE",
+        "FORCE_LIVE_TRANSITION",
+        "FORCE_SYSTEM_READY",
+        "NIJA_FORCE_ACTIVATION",
+        "NIJA_FORCE_KRAKEN_ONLY_TEST",
+        "NIJA_KRAKEN_TEST_LIFT_CAPITAL_GATES",
+        "NIJA_PLATFORM_LIFT_CAPITAL_GATES",
+        "COINBASE_IGNORE_GLOBAL_CAPITAL_FLOOR",
+        "NIJA_CAPITAL_OPPORTUNISTIC",
+        "FORCE_FIRST_TRADE",
+        "FORCE_TRADE_ON_FIRST_VALID_SIGNAL",
+        "ALLOW_SMALL_ORDERS",
+        "ALLOW_SMALL_ACCOUNT_TRADING",
+        "NIJA_AUTO_CLEAR_EMERGENCY_STOP",
+    ):
+        if _truthy(key):
+            os.environ[key] = "false"
+            cleared.append(key)
+    for tail in tails:
+        key = _env_name("NIJA", *tail)
+        if _truthy(key):
+            os.environ[key] = "false"
+            cleared.append(key)
+    os.environ[_env_name("NIJA", "REQUIRE", "DISTRIBUTED", "LOCK")] = "true"
+    os.environ["NIJA_ECEL_REQUIRED"] = "true"
+    os.environ["NIJA_ECEL_FAIL_CLOSED"] = "true"
+    os.environ[_env_name("NIJA", "STRICT", "REDIS", "LEASE")] = "1"
+    os.environ[_env_name("NIJA", "STRICT", "WRITER", "LOCK")] = "true"
+    os.environ[_env_name("NIJA", "FAIL", "CLOSED", "EXIT", "ON", "UNREACHABLE", "REDIS")] = "true"
+    os.environ["NIJA_REDIS_CONFIGURED"] = "1" if _redis_configured() else "0"
+    try:
+        retries = int(float(os.environ.get(_env_name("NIJA", "FAIL", "CLOSED", "MAX", "RETRY", "ATTEMPTS"), "0") or "0"))
+    except Exception:
+        retries = 0
+    if retries <= 0:
+        os.environ[_env_name("NIJA", "FAIL", "CLOSED", "MAX", "RETRY", "ATTEMPTS")] = "12"
+    if cleared:
+        logger.warning("STRICT_LIVE_STARTUP_CLEANUP label=%s cleared=%s", label, ",".join(cleared))
+
+
+def _set_float_floor(key: str, value: str) -> None:
+    try:
+        if float(os.environ.get(key, value) or value) < float(value):
+            os.environ[key] = value
+    except Exception:
+        os.environ[key] = value
+
+
+def _set_float_ceiling(key: str, value: str) -> None:
+    try:
+        if float(os.environ.get(key, value) or value) > float(value):
+            os.environ[key] = value
+    except Exception:
+        os.environ[key] = value
+
+
+_normalize_credential_aliases("bot_init_first")
+try:
+    from .strict_live_startup_sanitizer import sanitize as _sanitize_live_startup
+
+    _sanitize_live_startup("bot_init_first")
+except Exception as _exc:
+    logger.warning("Strict live startup sanitizer unavailable: %s", _exc)
+_strict_live_cleanup("bot_init_pre_defaults")
+
+for _key, _value in {
+    "NIJA_RECONCILE_BROKER_OPEN_ORDERS": "true",
+    "NIJA_PENDING_ORDER_TIMEOUT_S": "90",
+    "NIJA_STARTUP_POSITION_SYNC_ENABLED": "true",
+    "NIJA_HELD_POSITION_EXECUTION_MIRROR_ENABLED": "true",
+    "NIJA_HELD_POSITION_CREATE_POSITION_MAP": "true",
+    "NIJA_BROKER_INDEPENDENT_LIVE_EXECUTION": "true",
+    "NIJA_INDEPENDENT_BROKER_TRADING": "true",
+    "NIJA_INDEPENDENT_USER_TRADING": "true",
+    "NIJA_COPY_TRADE_ENABLED": "false",
+    "NIJA_MASTER_SIGNAL_ONLY": "true",
+    "NIJA_ALLOWED_EXECUTION_BROKERS": "okx,coinbase,kraken,alpaca",
+    "NIJA_ENTRY_BROKER_PRIORITY": "okx,coinbase,kraken,alpaca",
+    "NIJA_BROKER_PRIORITY": "okx,coinbase,kraken,alpaca",
+    "NIJA_BROKER_SCOPED_POSITION_CAP": "true",
+    "NIJA_BROKER_SCOPED_ZERO_SIGNAL_STREAK": "true",
+    "NIJA_BROKER_SCOPED_EXIT_MANAGEMENT": "true",
+    "NIJA_BROKER_SCOPED_TAKE_PROFIT": "true",
+    "NIJA_EXIT_ENGINE_ENABLED": "true",
+    "NIJA_ADOPTED_POSITION_PROFIT_EXIT_ENABLED": "true",
+    "NIJA_PROFIT_TAKE_ENABLED": "true",
+    "NIJA_PROFITABILITY_GUARD_ENABLED": "true",
+    "NIJA_LOG_TRADE_DECISIONS": "true",
+    "NIJA_NONCE_REBUILD_WAIT_FOR_LINEAGE_S": "15",
+    "NIJA_ADAPTIVE_MIN_NOTIONAL_ENABLED": "true",
+    "NIJA_NO_TRADE_WATCHDOG_ENABLED": "true",
+    "NIJA_NO_TRADE_WATCHDOG_INTERVAL": "10",
+    "NIJA_DECISION_PIPELINE_TRACE": "true",
+    "NIJA_FULL_EXECUTION_OBSERVABILITY": "true",
+    "NIJA_KRAKEN_EQUITY_HYDRATION": "true",
+    "NIJA_CAPITAL_BALANCE_PROPAGATION": "true",
+    "NIJA_LIVE_ENTRY_RUNTIME_FIXES": "true",
+    "NIJA_EXECUTABLE_TRADE_RUNTIME_PATCH": "true",
+    "NIJA_LIVE_EXECUTION_HARDENING_ENABLED": "true",
+    "NIJA_KRAKEN_PAIR_AWARE_MINIMUMS": "true",
+    "NIJA_PLATFORM_EXECUTION_CAPITAL_ONLY": "true",
+    "NIJA_AGGREGATE_USER_CAPITAL_IN_AUTHORITY": "false",
+    "NIJA_GENERATION_MISMATCH_RECOVERY_COOLDOWN_S": "0",
+    "NIJA_RUNTIME_AUTHORITY_CONVERGENCE_MIN_BROKERS": "1",
+    "NIJA_RENDER_STARTUP_RECOVERY_ENABLED": "true",
+    "NIJA_RENDER_STARTUP_RECOVERY_INTERVAL_S": "5",
+    "NIJA_RENDER_STARTUP_RECOVERY_MAX_ATTEMPTS": "60",
+    "NIJA_KRAKEN_EFFECTIVE_MIN_NOTIONAL_USD": "23.00",
+    "NIJA_KRAKEN_FINAL_MIN_NOTIONAL_USD": "23.00",
+    "NIJA_KRAKEN_MIN_QUOTE_BUFFER_PCT": "0.10",
+    "NIJA_KRAKEN_PAIR_MIN_BASE_BUFFER_PCT": "0.03",
+    "KRAKEN_MIN_QUOTE_BUFFER_PCT": "0.10",
+    "KRAKEN_EFFECTIVE_NOTIONAL_EXTRA_BUFFER_PCT": "0.05",
+    "NIJA_KRAKEN_EFFECTIVE_NOTIONAL_EXTRA_BUFFER_PCT": "0.05",
+    "NIJA_APPLY_GLOBAL_EXECUTABLE_MIN_TRADE": "false",
+    "HF_TAKE_PROFIT_PCT": "1.0",
+    "NIJA_MICROCAP_TP1_PERCENT": "1.0",
+    "NIJA_MICROCAP_STOP_LOSS_PERCENT": "0.30",
+    "MIN_EXPECTANCY_THRESHOLD_PCT": "0.00",
+    "MIN_TP_PCT": "0.010",
+    "MAX_SL_PCT": "0.003",
+    "NIJA_WRITER_LOCK_STALE_HEARTBEAT_THRESHOLD_S": "90",
+    "NIJA_STALE_LOCK_HEARTBEAT_THRESHOLD_S": "90",
+    "NIJA_RAILWAY_STALE_LOCK_HEARTBEAT_THRESHOLD_S": "90",
+    "NIJA_STALE_LOCK_RESCUE_PTTL_MS": "10000",
+    "NIJA_WRITER_LOCK_NEAR_EXPIRY_RESCUE_MS": "10000",
+    "NIJA_BROKER_VENUE_CASH_GUARD": "true",
+    "NIJA_BROKER_VENUE_CASH_GUARD_CLAMP": "true",
+    "NIJA_BROKER_VENUE_CASH_FEE_BUFFER_PCT": "0.02",
+    "NIJA_AUTO_EXIT_SL_TP_ENABLED": "true",
+    "NIJA_AUTO_EXIT_POLL_SECONDS": "5",
+    "NIJA_UNIVERSAL_BROKER_EXIT_ENABLED": "true",
+    "NIJA_UNIVERSAL_EXIT_POLL_SECONDS": "3",
+    "NIJA_MAX_POSITION_LOSS_USD": "2.00",
+    "NIJA_HARD_STOP_LOSS_PCT": "0.015",
+    "NIJA_MARKET_DATA_STABILITY_PATCH": "true",
+    "NIJA_MARKET_DATA_MAX_CONCURRENCY": "3",
+    "NIJA_MARKET_DATA_CACHE_TTL_S": "20",
+    "NIJA_MARKET_DATA_MAP_USDC_TO_USD": "true",
+    "NIJA_MARKET_DATA_ALLOW_PYKRAKEN_FALLBACK": "false",
+    "NIJA_KRAKEN_OHLC_TIMEOUT": "6",
+    "NIJA_CANDLE_FETCH_TIMEOUT": "6",
+    "NIJA_MARKET_DATA_SKIP_SYMBOLS": "AUSD-USD,AUSD-EUR,AUD-USD,ETH-USDC",
+    "NIJA_PHASE3_SECTOR_HEADROOM_PREFILTER": "true",
+    "NIJA_APPROVED_TRADE_LIQUIDITY_REROUTE": "true",
+    "NIJA_CROSS_BROKER_LIQUIDITY_REROUTE_MIN_SCORE": "30.0",
+    "NIJA_EXPECTANCY_WIN_RATE_CALIBRATION": "true",
+}.items():
+    os.environ.setdefault(_key, _value)
+
+_normalize_credential_aliases("bot_init_after_defaults")
+_strict_live_cleanup("bot_init_after_defaults")
+
+for _key, _value in (
+    ("MIN_TRADE_USD", "10.00"),
+    ("MIN_POSITION_USD", "10.00"),
+    ("MIN_NOTIONAL_OVERRIDE", "10.00"),
+    ("MIN_CASH_TO_BUY", "5"),
+):
+    _set_float_ceiling(_key, _value)
+
+for _key, _value in (
+    ("KRAKEN_MIN_NOTIONAL_USD", "23.00"),
+    ("NIJA_KRAKEN_MIN_NOTIONAL_USD", "23.00"),
+    ("NIJA_KRAKEN_MICRO_MIN_NOTIONAL_USD", "23.00"),
+    ("NIJA_KRAKEN_EFFECTIVE_MIN_NOTIONAL_USD", "23.00"),
+    ("NIJA_KRAKEN_FINAL_MIN_NOTIONAL_USD", "23.00"),
+    ("KRAKEN_MIN_QUOTE_BUFFER_PCT", "0.10"),
+    ("NIJA_KRAKEN_MIN_QUOTE_BUFFER_PCT", "0.10"),
+    ("KRAKEN_EFFECTIVE_NOTIONAL_EXTRA_BUFFER_PCT", "0.05"),
+    ("NIJA_KRAKEN_EFFECTIVE_NOTIONAL_EXTRA_BUFFER_PCT", "0.05"),
+    ("COINBASE_MIN_ORDER_USD", "1"),
+    ("OKX_MIN_ORDER_USD", "2"),
+):
+    _set_float_floor(_key, _value)
+
+# Importing the package must remain side-effect bounded. Runtime components are
+# started explicitly by the canonical launcher; package import never installs
+# meta-path hooks or monkeypatches process-wide classes. This prevents startup
+# import churn from indefinitely delaying canonical-core registration.
+logger.info("BOT_PACKAGE_STARTUP_BOUNDED runtime_import_hooks=false")
+
+__version__ = "7.2.17"
+logger.debug("NIJA Bot package initialized (v%s)", __version__)

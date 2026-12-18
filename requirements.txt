@@ -1,0 +1,122 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+anyio==4.14.2
+argon2-cffi==25.1.0
+argon2-cffi-bindings==25.1.0
+async-lru==2.0.5
+attrs==25.4.0
+babel==2.17.0
+backoff==2.2.1
+beautifulsoup4==4.14.2
+blinker==1.9.0
+# AWS Secrets Manager support (SECRETS_BACKEND=aws)
+boto3==1.34.162
+botocore==1.34.162
+certifi==2026.10.23
+cffi==2.0.0
+charset-normalizer==3.4.4
+click==8.3.1
+coinbase==2.1.0
+coinbase-advanced-py==1.8.2
+colorama==0.4.6
+cryptography==50.0.0
+fastjsonschema==2.21.2
+flask==3.1.3
+Flask-CORS==6.0.5
+Flask-Limiter==4.1.1
+# FastAPI stack (recommended for production)
+# Pin the compatible ASGI pair together; old FastAPI bounds retain vulnerable Starlette.
+fastapi==0.135.0
+starlette==1.3.1
+uvicorn[standard]==0.27.1
+pydantic==2.7.0
+pydantic-settings==2.2.1
+email-validator==2.3.0
+gunicorn==23.0.0
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+# HashiCorp Vault support (SECRETS_BACKEND=vault)
+hvac==2.4.0
+idna==3.20
+itsdangerous==2.2.0
+Jinja2==3.1.6
+json5==0.12.1
+jsonpointer==3.0.0
+jsonschema==4.25.1
+jsonschema-specifications==2025.9.1
+loguru==0.7.3
+MarkupSafe==3.0.3
+numpy==1.26.3
+packaging==25.0
+pandas==2.1.1
+platformdirs==4.5.0
+prometheus_client==0.23.1
+psutil==7.1.3
+pycparser==2.23
+pycryptodome==3.23.0
+PyJWT==2.15.1
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.2
+python-json-logger==4.0.0
+pytz==2025.2
+PyYAML==6.0.3
+referencing==0.37.0
+requests==2.33.0
+rpds-py==0.29.0
+setuptools==84.1.0
+six==1.17.0
+sniffio==1.3.1
+soupsieve==4.1
+typing_extensions==4.15.0
+tzdata==2025.2
+# Keep the AWS SDK pair above compatible with the patched urllib3 2.x transport.
+urllib3==2.8.0
+wcwidth==0.2.14
+websocket-client==1.9.0
+websockets==13.1
+Werkzeug==3.1.9
+# OKX SDK intentionally omitted: NIJA uses direct OKX REST v5 because the
+# upstream okx/candlelite dependency is not safe in read-only containers.
+# OKX intentionally omitted: its okx/candlelite dependency is not safe in
+# read-only containers and OKX trading is disabled in runtime code.
+# Kraken Pro API
+krakenex==2.2.2
+pykrakenapi==0.3.2
+# NTP clock-sync check — used by KrakenNonceManager to detect clock drift (Kraken requires ±1 s)
+ntplib==0.4.0
+# Binance API
+python-binance==1.0.21
+# Alpaca Trading API (for stock trading and paper trading)
+alpaca-py==0.36.0
+# Note: alpaca-trade-api removed due to websockets version conflict
+# alpaca-trade-api==3.2.0 requires websockets<11, conflicts with other dependencies
+# Use alpaca-py (above) for Alpaca integration - it's the newer, actively maintained library
+
+# PostgreSQL ORM and Database
+sqlalchemy==2.0.25
+psycopg2-binary==2.9.9
+alembic==1.13.1
+
+# Redis caching
+redis==5.0.1
+
+# Stripe payment processing (for SaaS monetization)
+stripe==7.11.0
+
+# Two-factor authentication (TOTP / Google Authenticator)
+pyotp==2.9.0
+qrcode==8.2
+
+# WebSocket support for real-time mobile updates
+python-socketio==5.18.0
+Flask-SocketIO==5.7.2
+simple-websocket==1.1.0
+
+# Google API client for Play Store IAP verification
+google-auth==2.27.0
+google-api-python-client==2.116.0
+
+# Machine Learning for AI Trade Quality Filter (Path 1)
+scikit-learn==1.5.2
+xgboost==2.0.3
+joblib==1.3.2
